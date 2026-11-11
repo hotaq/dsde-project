@@ -9,7 +9,7 @@
 <style>
   :root {
     --bg: #000; --panel: #0a0a0a; --card: #161616; --line: #262626;
-    --ink: #f5f5f5; --muted: #8c8c8c;
+    --ink: #f5f5f5; --muted: #8c8c8c; --data: #f97316;  /* orange = data, everything else stays monochrome */
   }
   * { box-sizing: border-box; }
   body {
@@ -26,7 +26,7 @@
   #slotLabel .rain { font-size: 14px; color: var(--muted); min-height: 20px; }
   #legend { bottom: 20px; left: 24px; font-size: 13px; color: var(--muted); }
   #legend .bar { width: 220px; height: 10px; border-radius: 5px; margin: 6px 0 4px;
-    background: linear-gradient(90deg, #3a3a3a, #8a8a8a 30%, #d4d4d4 65%, #fff); }
+    background: linear-gradient(90deg, #333, #7c3a10 30%, #f97316 65%, #fdba74); }
   #legend .ticks { display: flex; justify-content: space-between; width: 220px; }
   /* edge tab glued to the panel's left border; sits at the screen edge when the panel is hidden */
   #togglePanel { position: absolute; top: 50%; right: 0; transform: translateY(-50%);
@@ -56,11 +56,11 @@
   #heat { width: 100%; cursor: pointer; display: block; }
   .bars .row { display: grid; grid-template-columns: 90px 1fr 44px; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; }
   .bars .track { background: var(--card); border-radius: 4px; height: 10px; }
-  .bars .fill { background: var(--ink); height: 100%; border-radius: 4px; transition: width .3s; }
+  .bars .fill { background: var(--data); height: 100%; border-radius: 4px; transition: width .3s; }
   .bars .num { text-align: right; color: var(--muted); }
   ol { padding-left: 20px; margin: 0; font-size: 13px; }
   ol li { margin: 5px 0; }
-  ol li span { color: var(--ink); font-weight: 700; }
+  ol li span { color: var(--data); font-weight: 700; }
   #camBox { display: none; }
   #spark { width: 100%; display: block; }
   .note { font-size: 12px; color: var(--muted); line-height: 1.6; }
@@ -136,7 +136,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 const $ = id => document.getElementById(id);
 const SCALE = 1000;          // scene units per degree
 const H_PER_X = 7;           // bar height per 1× congestion
-const COLORS = [[0.5, '#3a3a3a'], [1, '#8a8a8a'], [2, '#d4d4d4'], [3, '#ffffff']];
+const COLORS = [[0.5, '#333333'], [1, '#7c3a10'], [2, '#f97316'], [3, '#fdba74']];  // grey → orange, brightest = busiest
 const VEH = { car: 'รถยนต์', motorcycle: 'มอเตอร์ไซค์', bus: 'รถบัส', truck: 'รถบรรทุก' };
 
 function colorFor(c) {
@@ -330,10 +330,10 @@ function drawSpark() {
   g.strokeStyle = '#262626'; g.beginPath(); g.moveTo(0, y(1)); g.lineTo(w, y(1)); g.stroke();
   g.fillStyle = '#8c8c8c'; g.font = '11px "IBM Plex Sans Thai"'; g.fillText('1× ปกติ', 4, y(1) - 4);
   days.forEach((d, i) => { const s = data.slots.findIndex(t => t.startsWith(d)); g.fillText(fmtDayShort.format(new Date(d + 'T00:00:00+07:00')), x(s), h - 3); });
-  g.strokeStyle = '#f5f5f5'; g.lineWidth = 1.5; g.beginPath();
+  g.strokeStyle = '#f97316'; g.lineWidth = 1.5; g.beginPath();
   series.forEach((v, s) => { if (v == null) return; s && series[s - 1] != null ? g.lineTo(x(s), y(v)) : g.moveTo(x(s), y(v)); });
   g.stroke();
-  g.fillStyle = '#fff'; g.beginPath(); g.arc(x(slot), y(series[slot] ?? 0), 3.5, 0, 7); g.fill();
+  g.fillStyle = '#fdba74'; g.beginPath(); g.arc(x(slot), y(series[slot] ?? 0), 3.5, 0, 7); g.fill();
 }
 function select(i) {
   selected = i; ring.visible = true; ring.position.x = bars[i].position.x; ring.position.z = bars[i].position.z;
