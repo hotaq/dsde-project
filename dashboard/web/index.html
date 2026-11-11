@@ -8,8 +8,8 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #0b1220; --panel: #101a2c; --card: #15223a; --line: #22324d;
-    --ink: #e6edf7; --muted: #8a97ad; --accent: #2dd4bf; --hot: #f59e0b; --red: #ef4444;
+    --bg: #000; --panel: #0a0a0a; --card: #161616; --line: #262626;
+    --ink: #f5f5f5; --muted: #8c8c8c;
   }
   * { box-sizing: border-box; }
   body {
@@ -23,12 +23,20 @@
   #slotLabel { top: 20px; left: 24px; }
   #slotLabel .day { font-size: 15px; color: var(--muted); }
   #slotLabel .hour { font-size: 44px; font-weight: 700; line-height: 1.1; }
-  #slotLabel .rain { font-size: 14px; color: #7cc4ff; min-height: 20px; }
+  #slotLabel .rain { font-size: 14px; color: var(--muted); min-height: 20px; }
   #legend { bottom: 20px; left: 24px; font-size: 13px; color: var(--muted); }
   #legend .bar { width: 220px; height: 10px; border-radius: 5px; margin: 6px 0 4px;
-    background: linear-gradient(90deg, #64748b, var(--accent) 30%, var(--hot) 65%, var(--red)); }
+    background: linear-gradient(90deg, #3a3a3a, #8a8a8a 30%, #d4d4d4 65%, #fff); }
   #legend .ticks { display: flex; justify-content: space-between; width: 220px; }
-  #tip { display: none; background: rgba(16, 26, 44, .95); border: 1px solid var(--line);
+  /* edge tab glued to the panel's left border; sits at the screen edge when the panel is hidden */
+  #togglePanel { position: absolute; top: 50%; right: 0; transform: translateY(-50%);
+    width: 26px; height: 64px; padding: 0; border-radius: 8px 0 0 8px;
+    background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-right: 0;
+    font-size: 18px; font-weight: 400; }
+  #togglePanel:hover { color: var(--ink); }
+  body.hide-panel { grid-template-columns: 1fr 0; }
+  body.hide-panel #panel { display: none; }
+  #tip { display: none; background: rgba(10, 10, 10, .95); border: 1px solid var(--line);
     border-radius: 8px; padding: 10px 12px; font-size: 13px; max-width: 280px; }
   #tip b { font-size: 14px; }
 
@@ -41,18 +49,18 @@
   .kpi .v { font-size: 24px; font-weight: 700; }
   .kpi .l { font-size: 12px; color: var(--muted); }
   .controls { display: flex; align-items: center; gap: 10px; }
-  button { background: var(--accent); color: #062420; border: 0; border-radius: 8px;
+  button { background: var(--ink); color: #000; border: 0; border-radius: 8px;
     padding: 8px 14px; font: inherit; font-weight: 700; cursor: pointer; }
-  button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
-  input[type=range] { flex: 1; accent-color: var(--accent); }
+  button:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  input[type=range] { flex: 1; accent-color: var(--ink); }
   #heat { width: 100%; cursor: pointer; display: block; }
   .bars .row { display: grid; grid-template-columns: 90px 1fr 44px; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; }
   .bars .track { background: var(--card); border-radius: 4px; height: 10px; }
-  .bars .fill { background: var(--accent); height: 100%; border-radius: 4px; transition: width .3s; }
+  .bars .fill { background: var(--ink); height: 100%; border-radius: 4px; transition: width .3s; }
   .bars .num { text-align: right; color: var(--muted); }
   ol { padding-left: 20px; margin: 0; font-size: 13px; }
   ol li { margin: 5px 0; }
-  ol li span { color: var(--hot); font-weight: 700; }
+  ol li span { color: var(--ink); font-weight: 700; }
   #camBox { display: none; }
   #spark { width: 100%; display: block; }
   .note { font-size: 12px; color: var(--muted); line-height: 1.6; }
@@ -81,6 +89,7 @@
     <div class="ticks"><span>0.5×</span><span>1×</span><span>2×</span><span>3×+</span></div>
   </div>
   <div class="overlay" id="tip"></div>
+  <button id="togglePanel" aria-expanded="true" aria-controls="panel" aria-label="ซ่อนแผง" title="ซ่อนแผง">›</button>
 </div>
 
 <aside id="panel">
@@ -127,11 +136,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 const $ = id => document.getElementById(id);
 const SCALE = 1000;          // scene units per degree
 const H_PER_X = 7;           // bar height per 1× congestion
-const COLORS = [[0.5, '#64748b'], [1, '#2dd4bf'], [2, '#f59e0b'], [3, '#ef4444']];
+const COLORS = [[0.5, '#3a3a3a'], [1, '#8a8a8a'], [2, '#d4d4d4'], [3, '#ffffff']];
 const VEH = { car: 'รถยนต์', motorcycle: 'มอเตอร์ไซค์', bus: 'รถบัส', truck: 'รถบรรทุก' };
 
 function colorFor(c) {
-  if (c == null) return new THREE.Color('#334155');
+  if (c == null) return new THREE.Color('#262626');
   for (let i = 1; i < COLORS.length; i++) {
     const [v1, c1] = COLORS[i - 1], [v2, c2] = COLORS[i];
     if (c <= v2) return new THREE.Color(c1).lerp(new THREE.Color(c2), Math.max(0, (c - v1) / (v2 - v1)));
@@ -141,6 +150,17 @@ function colorFor(c) {
 const fmtDay = new Intl.DateTimeFormat('th-TH', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 const fmtDayShort = new Intl.DateTimeFormat('th-TH', { weekday: 'short', day: 'numeric' });
 const slotParts = s => ({ date: s.slice(0, 10), hour: +s.slice(11) });
+
+// panel toggle is wired before the data loads, so it works even when the data is missing
+let redraw = () => {};
+$('togglePanel').onclick = () => {
+  const hidden = document.body.classList.toggle('hide-panel');
+  const label = hidden ? 'แสดงแผง' : 'ซ่อนแผง';
+  $('togglePanel').textContent = hidden ? '‹' : '›';
+  $('togglePanel').title = label; $('togglePanel').setAttribute('aria-label', label);
+  $('togglePanel').setAttribute('aria-expanded', String(!hidden));
+  if (!hidden) requestAnimationFrame(() => redraw());  // canvases had 0 width while hidden
+};
 
 let data, roads;
 try {
@@ -164,8 +184,8 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 host.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#0b1220');
-scene.fog = new THREE.Fog('#0b1220', 260, 520);
+scene.background = new THREE.Color('#000');
+scene.fog = new THREE.Fog('#000', 260, 520);
 const cam3 = new THREE.PerspectiveCamera(45, 1, 0.5, 2000);
 cam3.position.set(0, 150, 170);
 const controls = new OrbitControls(cam3, renderer.domElement);
@@ -173,16 +193,16 @@ controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI / 2.15;
 controls.minDistance = 30; controls.maxDistance = 420;
 
-scene.add(new THREE.HemisphereLight('#cfe3ff', '#0b1220', 1.4));
+scene.add(new THREE.HemisphereLight('#ffffff', '#000', 1.4));
 const sun = new THREE.DirectionalLight('#ffffff', 1.6);
 sun.position.set(80, 160, 60); scene.add(sun);
 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900),
-  new THREE.MeshStandardMaterial({ color: '#0e1828', roughness: 1 }));
+  new THREE.MeshStandardMaterial({ color: '#050505', roughness: 1 }));
 ground.rotation.x = -Math.PI / 2; scene.add(ground);
 
 // roads: one LineSegments per road class
-const ROAD_STYLE = { motorway: '#c08a3e', trunk: '#7c8aa5', primary: '#3b4a66' };
+const ROAD_STYLE = { motorway: '#6b6b6b', trunk: '#4a4a4a', primary: '#2b2b2b' };
 for (const [type, color] of Object.entries(ROAD_STYLE)) {
   const pos = [];
   for (const r of roads.roads.filter(r => r.type === type))
@@ -195,7 +215,7 @@ for (const [type, color] of Object.entries(ROAD_STYLE)) {
   scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color })));
 }
 // river as flat ribbons
-const riverMat = new THREE.MeshBasicMaterial({ color: '#1d4e89' });
+const riverMat = new THREE.MeshBasicMaterial({ color: '#1c1c1c' });
 for (const way of roads.river) {
   const pts = way.map(([la, lo]) => { const [x, z] = proj(la, lo); return new THREE.Vector3(x, 0.02, z); });
   const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, 1.4, 4), riverMat);
@@ -205,7 +225,7 @@ for (const way of roads.river) {
 // camera bars (base at y=0, scaled in y)
 const barGeo = new THREE.CylinderGeometry(1.1, 1.1, 1, 16); barGeo.translate(0, 0.5, 0);
 const bars = data.cams.map((c, i) => {
-  const m = new THREE.Mesh(barGeo, new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.5 }));
+  const m = new THREE.Mesh(barGeo, new THREE.MeshStandardMaterial({ color: '#262626', roughness: 0.5 }));
   const [x, z] = proj(c.lat, c.lon);
   m.position.set(x, 0, z); m.scale.y = 0.3; m.userData = { i, target: 0.3 };
   scene.add(m); return m;
@@ -270,16 +290,19 @@ function drawHeat() {
   const h = top + days.length * rowH; heat.style.height = h + 'px';
   heat.width = w * dpr; heat.height = h * dpr;
   const g = heat.getContext('2d'); g.scale(dpr, dpr);
-  g.font = '11px "IBM Plex Sans Thai"'; g.fillStyle = '#8a97ad'; g.textBaseline = 'middle';
+  g.font = '11px "IBM Plex Sans Thai"'; g.fillStyle = '#8c8c8c'; g.textBaseline = 'middle';
   const cw = (w - labelW) / hours.length;
   hours.forEach((hr, j) => { if (hr % 3 === 0) g.fillText(String(hr).padStart(2, '0'), labelW + j * cw, 8); });
   days.forEach((d, i) => {
-    g.fillStyle = '#8a97ad'; g.fillText(fmtDayShort.format(new Date(d + 'T00:00:00+07:00')), 0, top + i * rowH + rowH / 2);
+    g.fillStyle = '#8c8c8c'; g.fillText(fmtDayShort.format(new Date(d + 'T00:00:00+07:00')), 0, top + i * rowH + rowH / 2);
     hours.forEach((hr, j) => {
       const s = data.slots.indexOf(`${d} ${String(hr).padStart(2, '0')}`);
-      g.fillStyle = s < 0 || slotMean[s] == null ? '#1a2740' : '#' + colorFor(slotMean[s]).getHexString();
+      g.fillStyle = s < 0 || slotMean[s] == null ? '#141414' : '#' + colorFor(slotMean[s]).getHexString();
       g.fillRect(labelW + j * cw + 1, top + i * rowH + 1, cw - 2, rowH - 2);
-      if (s === slot) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(labelW + j * cw + 1, top + i * rowH + 1, cw - 2, rowH - 2); }
+      if (s === slot) {  // black + white outline so the marker shows on both dark and light cells
+        g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeRect(labelW + j * cw + 1, top + i * rowH + 1, cw - 2, rowH - 2);
+        g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.strokeRect(labelW + j * cw + 1, top + i * rowH + 1, cw - 2, rowH - 2);
+      }
     });
   });
   heat._geom = { labelW, rowH, top, cw };
@@ -304,13 +327,13 @@ function drawSpark() {
   const g = c.getContext('2d'); g.scale(dpr, dpr);
   const series = data.congestion[selected], max = Math.max(3, ...series.filter(v => v != null));
   const x = s => 4 + s * (w - 8) / (N - 1), y = v => h - 16 - v / max * (h - 26);
-  g.strokeStyle = '#22324d'; g.beginPath(); g.moveTo(0, y(1)); g.lineTo(w, y(1)); g.stroke();
-  g.fillStyle = '#8a97ad'; g.font = '11px "IBM Plex Sans Thai"'; g.fillText('1× ปกติ', 4, y(1) - 4);
+  g.strokeStyle = '#262626'; g.beginPath(); g.moveTo(0, y(1)); g.lineTo(w, y(1)); g.stroke();
+  g.fillStyle = '#8c8c8c'; g.font = '11px "IBM Plex Sans Thai"'; g.fillText('1× ปกติ', 4, y(1) - 4);
   days.forEach((d, i) => { const s = data.slots.findIndex(t => t.startsWith(d)); g.fillText(fmtDayShort.format(new Date(d + 'T00:00:00+07:00')), x(s), h - 3); });
-  g.strokeStyle = '#2dd4bf'; g.lineWidth = 1.5; g.beginPath();
+  g.strokeStyle = '#f5f5f5'; g.lineWidth = 1.5; g.beginPath();
   series.forEach((v, s) => { if (v == null) return; s && series[s - 1] != null ? g.lineTo(x(s), y(v)) : g.moveTo(x(s), y(v)); });
   g.stroke();
-  g.fillStyle = '#f59e0b'; g.beginPath(); g.arc(x(slot), y(series[slot] ?? 0), 3.5, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(x(slot), y(series[slot] ?? 0), 3.5, 0, 7); g.fill();
 }
 function select(i) {
   selected = i; ring.visible = true; ring.position.x = bars[i].position.x; ring.position.z = bars[i].position.z;
@@ -347,6 +370,7 @@ $('play').onclick = () => {
   timer = setInterval(() => setSlot(slot + 1), 700);
 };
 $('slider').oninput = e => { stop(); setSlot(+e.target.value); };
+redraw = () => { drawHeat(); drawSpark(); };
 addEventListener('resize', () => { drawHeat(); drawSpark(); });
 
 setSlot(slot);
