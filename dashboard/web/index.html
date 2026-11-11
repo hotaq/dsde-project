@@ -147,7 +147,7 @@ function colorFor(c) {
   }
   return new THREE.Color(COLORS.at(-1)[1]);
 }
-const fmtDay = new Intl.DateTimeFormat('th-TH', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+const fmtDay = new Intl.DateTimeFormat('th-TH-u-ca-gregory', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 const fmtDayShort = new Intl.DateTimeFormat('th-TH', { weekday: 'short', day: 'numeric' });
 const slotParts = s => ({ date: s.slice(0, 10), hour: +s.slice(11) });
 
