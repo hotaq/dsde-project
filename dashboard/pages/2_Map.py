@@ -25,6 +25,7 @@ METRICS = {
 RAMP = np.array([[217, 217, 217], [94, 182, 168], [15, 118, 110], [8, 60, 56]])  # grey → teal, low → high
 # pydeck turns plain strings into data accessors; literal string props (units, aggregation) need inner quotes
 
+ROAD_CLASSES = ["motorway", "trunk", "primary", "other"]
 ROAD_WIDTH = {"motorway": 5, "trunk": 4, "primary": 2}
 VIEW = pdk.ViewState(latitude=13.76, longitude=100.52, zoom=10.6)
 
@@ -36,7 +37,7 @@ st.title("แผนที่จราจร Bangkok CCTV")
 def hourly() -> pd.DataFrame:
     df = load()
     keys = ["camera_id", "location", "location_detail", "latitude", "longitude", "dist_center_km",
-            "date", "day", "hour", "day_type"]
+            "road_class", "date", "day", "hour", "day_type"]
     return df.groupby(keys, as_index=False)[list(METRICS.values())].mean()
 
 
@@ -96,8 +97,11 @@ if layer_kind == "KDE":
                         help="ถ่วงน้ำหนัก = KDE ของตำแหน่งกล้อง × ค่า (ที่ที่กล้องถี่จะเด่นด้วย); "
                              "ค่าเฉลี่ยเชิงพื้นที่ = KDE ถ่วงน้ำหนัก ÷ KDE ของกล้อง (ตัดผลความถี่ของกล้องออก)")
 show_roads = sb.checkbox("แสดงถนนสายหลัก (OSM)", True)
+road_classes = sb.multiselect("ถนนที่ใกล้กล้องที่สุด (OSM)", ROAD_CLASSES, ROAD_CLASSES,
+                              help="other = ห่างถนน motorway/trunk/primary เกิน 150 ม.")
+sel = sel[sel.road_class.isin(road_classes)]
 
-cams = sel.groupby(["camera_id", "location", "location_detail", "latitude", "longitude", "dist_center_km"],
+cams = sel.groupby(["camera_id", "location", "location_detail", "latitude", "longitude", "dist_center_km", "road_class"],
                    as_index=False)[metric].mean().dropna(subset=[metric])
 if cams.empty:
     st.info("ไม่มีข้อมูลในช่วงเวลาที่เลือก")
@@ -168,3 +172,9 @@ c1.dataframe(cams.nlargest(10, metric)[["location", "location_detail", metric]],
              column_config={metric: st.column_config.NumberColumn(label, format="%.2f")})
 c2.subheader("ค่า เทียบระยะห่างจากใจกลางเมือง")
 c2.scatter_chart(cams, x="dist_center_km", y=metric, color="#0F766E", x_label="ระยะจากใจกลาง (กม.)", y_label=label)
+
+st.subheader("ตามประเภทถนนที่ใกล้กล้องที่สุด (OSM)")
+by_road = cams.groupby("road_class")[metric].agg(["size", "mean"]).reindex(ROAD_CLASSES).dropna()
+by_road.columns = ["กล้อง", label]
+st.dataframe(by_road.round(2))
+st.caption("ตัวอย่างมีแค่ 100 กล้อง: motorway (2) และ trunk (4) น้อยเกินกว่าจะสรุปได้")

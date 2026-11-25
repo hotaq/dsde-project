@@ -5,6 +5,7 @@
 2. Joined feature table: image features + time + weather (with lags) + camera-level.
    Output: data/processed/features.parquet
 """
+import json
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -20,6 +21,7 @@ OUT = PROC / "features.parquet"
 MOTION_SIZE = (88, 72)   # frames are 352x288; quarter size is enough for frame differencing
 MAX_GAP = pd.Timedelta("30min")  # longer gaps make the previous frame meaningless for motion
 CITY_CENTER = (13.7456, 100.5341)  # Siam
+ROAD_NEAR_M = 150  # farther than this from every motorway/trunk/primary -> road_class "other"
 
 
 def frame_features(gray: np.ndarray, hsv: np.ndarray) -> dict:
@@ -66,6 +68,23 @@ def haversine_km(lat, lon, lat0, lon0):
     return 6371 * 2 * np.arcsin(np.sqrt(a))
 
 
+def nearest_road(lat, lon) -> pd.DataFrame:
+    """Distance (m) to the nearest OSM motorway/trunk/primary segment (scrape_roads.py) and its class."""
+    roads = json.loads((ROOT / "data/external/roads.json").read_text())["roads"]
+    seg = [(p, q, r["type"]) for r in roads for p, q in zip(r["pts"], r["pts"][1:])]
+    kind = np.array([k for *_, k in seg])
+    kx, ky = 111_320 * np.cos(np.radians(np.mean(lat))), 110_570  # metres per degree (flat-earth, city scale)
+    xy = lambda ll: np.c_[ll[:, 1] * kx, ll[:, 0] * ky]
+    a, b = xy(np.array([p for p, *_ in seg]))[None], xy(np.array([q for _, q, _ in seg]))[None]
+    pt = xy(np.c_[lat, lon])[:, None]
+    ab = b - a
+    t = np.clip(((pt - a) * ab).sum(-1) / np.maximum((ab ** 2).sum(-1), 1e-9), 0, 1)
+    d = np.linalg.norm(pt - (a + t[..., None] * ab), axis=-1)  # cameras x segments
+    i = d.argmin(1)
+    dist = d[np.arange(len(i)), i]
+    return pd.DataFrame({"road_dist_m": dist.round(1), "road_class": np.where(dist <= ROAD_NEAR_M, kind[i], "other")})
+
+
 def build() -> pd.DataFrame:
     index = pd.read_parquet(PROC / "images.parquet")
 
@@ -73,6 +92,7 @@ def build() -> pd.DataFrame:
     cam = index.groupby("camera_id").agg(uptime=("suspect", lambda s: 1 - s.mean()),
                                          latitude=("latitude", "first"), longitude=("longitude", "first"))
     cam["dist_center_km"] = haversine_km(cam.latitude, cam.longitude, *CITY_CENTER)
+    cam[["road_dist_m", "road_class"]] = nearest_road(cam.latitude.to_numpy(), cam.longitude.to_numpy()).to_numpy()
 
     df = index.query("~suspect").merge(image_features(index), on="path", validate="one_to_one")
     df = df[df.readable].drop(columns="readable")
@@ -98,11 +118,13 @@ def build() -> pd.DataFrame:
     obs = m.groupby(m.ts.dt.floor("h")).rain.any().rename("metar_rain")
     df = df.merge(obs, left_on="ts_hour", right_index=True, how="left")
 
-    df = df.merge(cam[["uptime", "dist_center_km"]], left_on="camera_id", right_index=True)
+    df = df.merge(cam[["uptime", "dist_center_km", "road_dist_m", "road_class"]], left_on="camera_id", right_index=True)
     return df
 
 
 if __name__ == "__main__":
+    la, lo = json.loads((ROOT / "data/external/roads.json").read_text())["roads"][0]["pts"][0]
+    assert nearest_road(np.array([la]), np.array([lo])).road_dist_m[0] < 1  # a point on a road is 0 m away
     df = build()
     df.to_parquet(OUT, index=False)
     print(f"{len(df)} rows × {df.shape[1]} cols → {OUT.relative_to(ROOT)}")
