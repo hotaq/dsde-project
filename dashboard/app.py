@@ -1,34 +1,8 @@
 """Streamlit dashboard. Run: streamlit run dashboard/app.py"""
-from pathlib import Path
-
 import altair as alt
-import pandas as pd
 import streamlit as st
 
-ROOT = Path(__file__).resolve().parents[1]
-PROC = ROOT / "data/processed"
-VEHICLES = ["car", "motorcycle", "bus", "truck"]
-# passenger-car units: how much road a vehicle takes relative to a car (standard traffic-engineering weights)
-PCU = {"car": 1.0, "motorcycle": 0.5, "bus": 2.0, "truck": 2.0}
-ACCENT = "#0F766E"
-
-
-@st.cache_data
-def load() -> pd.DataFrame:
-    df = pd.read_parquet(PROC / "features.parquet")
-    det_files = list((PROC / "detections").glob("*.parquet"))
-    if not det_files:
-        return df
-    det = pd.concat(map(pd.read_parquet, det_files))
-    det["ts"] = pd.to_datetime(det.pop("stamp"), format="%Y%m%d_%H%M%S").dt.tz_localize("Asia/Bangkok")
-    df = df.merge(det, on=["camera_id", "ts"])
-    df["vehicles"] = df[VEHICLES].sum(axis=1)
-    df["pcu"] = sum(df[v] * w for v, w in PCU.items())
-    # cameras see different road areas, so compare each frame with its own camera's typical level
-    df["congestion"] = df.pcu / df.groupby("camera_id").pcu.transform("median").clip(lower=1)
-    df["day_type"] = df.is_weekend.map({True: "เสาร์–อาทิตย์", False: "จันทร์–ศุกร์"})
-    df["day"] = df.ts.dt.strftime("%a %d %b")
-    return df
+from common import ACCENT, load
 
 
 st.set_page_config(page_title="Bangkok CCTV Traffic", layout="wide")
@@ -76,7 +50,8 @@ snap = df[(df.day == day) & (df.hour == hour)].groupby(
     ["camera_id", "location", "latitude", "longitude"], as_index=False).congestion.mean()
 # colour: grey at normal level, accent when the camera is busier than usual
 snap["color"] = snap.congestion.map(lambda c: ACCENT if c >= 1.5 else "#A6A6A6")
-st.map(snap, latitude="latitude", longitude="longitude", size=snap.congestion.clip(upper=4) * 60, color="color")
+snap["size"] = snap.congestion.clip(upper=4) * 60  # st.map takes a column name, not a Series
+st.map(snap, latitude="latitude", longitude="longitude", size="size", color="color")
 st.caption("สีเขียว = รถมากกว่าปกติของกล้องนั้น ≥ 1.5 เท่า")
 
 if "precipitation" in view:
