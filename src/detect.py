@@ -1,8 +1,8 @@
 """Count vehicles/people in every CCTV image with YOLO. Built to run on a GPU (Kaggle / Colab).
 
 Reads JPEGs straight from cctv_images.zip (no extraction, so Thai filenames can't break paths).
-Dark frames (after sunset or brightness < DARK_BRIGHTNESS) get CLAHE contrast enhancement before
-detection; for those frames the counts on the raw image are kept too (`raw_*`) to measure the effect.
+Counts come from the raw image. Dark frames (after sunset or brightness < DARK_BRIGHTNESS) are also
+run through CLAHE and stored as `clahe_*` for comparison only: it lowered detections ~6%, so it is not used.
 
 Writes one parquet per camera to --out, so a dropped Colab session resumes where it stopped.
 Join key with the local tables: (camera_id, stamp) where stamp = "YYYYMMDD_HHMMSS" from the filename.
@@ -78,13 +78,13 @@ def main(zip_path: Path, out: Path, model: str, conf: float, batch: int) -> None
                 imgs = [cv2.imdecode(np.frombuffer(zf.read(info), np.uint8), cv2.IMREAD_COLOR) for _, info in chunk]
                 keep = [(s, im) for (s, _), im in zip(chunk, imgs) if im is not None]
                 dark = [is_dark(im, s) for s, im in keep]
-                main_res = predict([enhance(im) if d else im for (_, im), d in zip(keep, dark)])
-                raw_idx = [k for k, d in enumerate(dark) if d]
-                raw_res = dict(zip(raw_idx, predict([keep[k][1] for k in raw_idx]))) if raw_idx else {}
+                main_res = predict([im for _, im in keep])
+                dark_idx = [k for k, d in enumerate(dark) if d]
+                clahe_res = dict(zip(dark_idx, predict([enhance(keep[k][1]) for k in dark_idx]))) if dark_idx else {}
                 for k, ((stamp, _), d, r) in enumerate(zip(keep, dark, main_res)):
                     row = {"camera_id": cam, "stamp": stamp, "dark": d, **counts(r)}
                     if d:
-                        row.update(counts(raw_res[k], "raw_"))
+                        row.update(counts(clahe_res[k], "clahe_"))
                     rows.append(row)
             pd.DataFrame(rows).to_parquet(dest, index=False)
             print(f"camera {cam}: {len(rows)} images, {sum(r['dark'] for r in rows)} dark", flush=True)

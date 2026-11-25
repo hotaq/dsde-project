@@ -44,9 +44,9 @@ def main() -> None:
     a3.set(title=f"Images per camera ({per_cam.min()}–{per_cam.max()})", xlabel="images", ylabel="cameras")
     fig.tight_layout(); fig.savefig(OUT / "cleaning_issues.png", dpi=110)
 
-    dark = det[det.dark & det.raw_car.notna()]
-    before = dark[[f"raw_{v}" for v in VEHICLES]].mean().set_axis(VEHICLES)
-    after = dark[VEHICLES].mean()
+    dark = det[det.dark & det.clahe_car.notna()]
+    before = dark[VEHICLES].mean()  # final counts: raw image
+    after = dark[[f"clahe_{v}" for v in VEHICLES]].mean().set_axis(VEHICLES)
     print("CLAHE frames:", len(dark), "vehicles/frame before→after:", round(before.sum(), 2), round(after.sum(), 2))
     fig, ax = plt.subplots(figsize=(10, 4.5))
     x = range(len(VEHICLES))
