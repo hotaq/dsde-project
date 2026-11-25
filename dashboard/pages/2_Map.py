@@ -1,12 +1,16 @@
 """Geospatial view: cameras on a Bangkok basemap, coloured by a traffic metric, per day/hour or averaged."""
+import base64
+import io
 import json
 
 import numpy as np
 import pandas as pd
 import pydeck as pdk
 import streamlit as st
+from PIL import Image
 
 from common import ROOT, load
+from kde import kde
 
 METRICS = {
     "ความหนาแน่น (เทียบปกติของกล้อง)": "congestion",
@@ -47,10 +51,22 @@ def roads() -> tuple[list, list]:
             [{"path": flip(p)} for p in r["river"]])
 
 
-def colours(v: pd.Series, lo: float, hi: float) -> list:
-    t = ((v - lo) / (hi - lo or 1)).clip(0, 1).to_numpy() * (len(RAMP) - 1)
+def ramp(t: np.ndarray) -> np.ndarray:
+    """0..1 → RGB along RAMP."""
+    t = np.clip(t, 0, 1) * (len(RAMP) - 1)
     stops = np.arange(len(RAMP))
-    return np.stack([np.interp(t, stops, RAMP[:, c]) for c in range(3)], axis=1).astype(int).tolist()
+    return np.stack([np.interp(t, stops, RAMP[:, c]) for c in range(3)], axis=-1)
+
+
+def colours(v: pd.Series, lo: float, hi: float) -> list:
+    return ramp(((v - lo) / (hi - lo or 1)).to_numpy()).astype(int).tolist()
+
+
+def png_uri(t: np.ndarray, alpha: np.ndarray) -> str:
+    rgba = np.dstack([ramp(t), np.clip(alpha, 0, 1) * 210]).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
 h = hourly()
@@ -73,7 +89,12 @@ else:
     h0, h1 = sb.slider("ช่วงชั่วโมง", int(h.hour.min()), int(h.hour.max()), (7, 9))
     sel = h[h.day_type.isin(day_types) & h.hour.between(h0, h1)]
     when = f"เฉลี่ย {h0:02d}:00–{h1:02d}:59 · {', '.join(day_types)}"
-layer_kind = sb.radio("รูปแบบแผนที่", ["จุดกล้อง", "หกเหลี่ยม 3D", "Heatmap"])
+layer_kind = sb.radio("รูปแบบแผนที่", ["จุดกล้อง", "หกเหลี่ยม 3D", "Heatmap", "KDE"])
+if layer_kind == "KDE":
+    bw = sb.slider("Bandwidth (กม.)", 0.3, 5.0, 1.5, 0.1, help="ความกว้างของ kernel: เล็ก = เห็นรายจุด, ใหญ่ = เห็นภาพรวมเขต")
+    kde_mode = sb.radio("พื้นผิว KDE", ["ความหนาแน่นถ่วงน้ำหนัก", "ค่าเฉลี่ยเชิงพื้นที่"],
+                        help="ถ่วงน้ำหนัก = KDE ของตำแหน่งกล้อง × ค่า (ที่ที่กล้องถี่จะเด่นด้วย); "
+                             "ค่าเฉลี่ยเชิงพื้นที่ = KDE ถ่วงน้ำหนัก ÷ KDE ของกล้อง (ตัดผลความถี่ของกล้องออก)")
 show_roads = sb.checkbox("แสดงถนนสายหลัก (OSM)", True)
 
 cams = sel.groupby(["camera_id", "location", "location_detail", "latitude", "longitude", "dist_center_km"],
@@ -109,11 +130,35 @@ elif layer_kind == "หกเหลี่ยม 3D":
                             color_range=RAMP.tolist()))
     tooltip = {"html": f"{label} (เฉลี่ยในช่อง): <b>{{elevationValue}}</b><br/>กล้อง: {{count}}"}
     VIEW = pdk.ViewState(latitude=13.74, longitude=100.52, zoom=10.6, pitch=45, bearing=-15)
+elif layer_kind == "KDE":
+    v = cams[metric].clip(lower=0).to_numpy()
+    if v.sum() <= 0:
+        st.info("ค่าเป็นศูนย์ทุกกล้องในช่วงนี้ — ไม่มีอะไรให้ประมาณความหนาแน่น")
+        st.stop()
+    dens, bounds = kde(cams.latitude, cams.longitude, v, bw)
+    cover, _ = kde(cams.latitude, cams.longitude, np.ones(len(v)), bw)  # where cameras actually are
+    seen = cover / cover.max()
+    if kde_mode == "ค่าเฉลี่ยเชิงพื้นที่":
+        # Nadaraya–Watson: Σ vᵢK / Σ K, on the same fixed colour scale as the points
+        surface = dens * v.sum() / (cover * len(v))
+        img = png_uri((surface - lo) / (hi - lo or 1), np.clip(seen * 8, 0, 1))  # fade out far from any camera
+        kde_note = f"ค่าเฉลี่ยถ่วงด้วย kernel (สี = {lo:.2f} → {hi:.2f})"
+    else:
+        img = png_uri(dens / dens.max(), np.sqrt(dens / dens.max()) * 1.3)
+        kde_note = "ความหนาแน่นถ่วงน้ำหนัก (สีปรับตามค่าสูงสุดของภาพนี้)"
+    layers += [
+        pdk.Layer("BitmapLayer", image=f"'{img}'", bounds=bounds, opacity=0.85),
+        pdk.Layer("ScatterplotLayer", cams, get_position=["longitude", "latitude"], get_fill_color=[30, 30, 30],
+                  get_radius=60, radius_min_pixels=2, pickable=True),
+    ]
+    tooltip = {"html": f"<b>{{location}}</b><br/>{{location_detail}}<br/>{label}: <b>{{value}}</b>"}
 else:
     layers.append(pdk.Layer("HeatmapLayer", cams, get_position=["longitude", "latitude"], get_weight=metric,
                             radius_pixels=60, color_range=RAMP[1:].tolist()))
     tooltip = None
 
+if layer_kind == "KDE":
+    st.caption(f"KDE · {kde_note} · bandwidth {bw:.1f} กม. · Gaussian kernel · จุดดำ = กล้อง")
 st.caption(f"{label} · {when} · {len(cams)} กล้อง · สีเทา → เขียวเข้ม = {lo:.2f} → {hi:.2f} (ช่วง 5–95% ทั้งสัปดาห์)")
 st.pydeck_chart(pdk.Deck(layers=layers, initial_view_state=VIEW, map_style="light", tooltip=tooltip), height=620)
 
