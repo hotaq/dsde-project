@@ -93,6 +93,10 @@ def build() -> pd.DataFrame:
     df["ts_hour"] = df.ts.dt.floor("h")
     df = df.merge(w.rename(columns={"ts": "ts_hour"}), on=["camera_id", "ts_hour"], how="left",
                   validate="many_to_one")
+    # observed rain at Don Mueang (METAR): any rain report within the hour
+    m = pd.read_parquet(ROOT / "data/external/metar.parquet").query("station == 'VTBD'")
+    obs = m.groupby(m.ts.dt.floor("h")).rain.any().rename("metar_rain")
+    df = df.merge(obs, left_on="ts_hour", right_index=True, how="left")
 
     df = df.merge(cam[["uptime", "dist_center_km"]], left_on="camera_id", right_index=True)
     return df

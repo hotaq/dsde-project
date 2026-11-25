@@ -22,7 +22,7 @@ data/raw/cctv_info.csv ─────┴─ src/ingest.py ─→ data/processed
 | 2. Data Science | `notebooks/` — hourly/spatial patterns, rain effect, clustering cameras |
 | 3. BI Dashboard | `dashboard/app.py` |
 | 4. Insights | slides + video |
-| Web scraping (≥3 sources) | `scrape_weather.py` (Open-Meteo) + 2 more TBD |
+| Web scraping (3 sources) | `scrape_weather.py` (Open-Meteo hourly weather per camera), `scrape_roads.py` (OSM Overpass roads/river), `scrape_metar.py` (IEM airport METAR: observed rain at Don Mueang/Suvarnabhumi) |
 
 ## Run
 
@@ -30,6 +30,8 @@ data/raw/cctv_info.csv ─────┴─ src/ingest.py ─→ data/processed
 uv venv && uv pip install -r requirements.txt
 python src/ingest.py
 python src/scrape_weather.py
+python src/scrape_roads.py
+python src/scrape_metar.py
 python src/features.py          # ~30 s; image features cached in image_features.parquet
 kaggle kernels push -p kaggle --accelerator NvidiaTeslaT4   # YOLO on Kaggle GPU (or run src/detect.py on Colab)
 kaggle kernels output chinnaphatkhun/bangkok-cctv-yolo -p data/processed
@@ -42,7 +44,7 @@ streamlit run dashboard/app.py
 - [x] `scrape_weather.py` run — 16,800 hourly rows
 - [x] `features.py` run — 60,815 rows × 35 cols (image lighting/colour/blur/clutter/motion + time + weather lags + camera uptime/distance)
 - [ ] **Full `detect.py` run — postponed (FE first).** Smoke-tested: ~53 ms/img on CPU → ~54 min for all images
-- [ ] 2 more scraping sources (candidates: Longdo/iTIC traffic, PM2.5, nearby BTS/MRT, events)
+- [x] 3/3 scraping sources. METAR (Don Mueang) reports rain in 21% of 06–21h hours vs 66% of camera-hours for Open-Meteo `precipitation ≥ 0.1` → use `metar_rain` as the observed-rain flag
 - [ ] `notebooks/` analysis
 
 `data/` is not committed — download `cctv_images.zip` + `cctv_info.csv` from the course Drive into `data/raw/`.
