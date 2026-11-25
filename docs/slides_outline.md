@@ -13,3 +13,4 @@ Numbers come from `data/processed/*` and `src/*` (25–31 Aug 2026, 06–21h).
 9. **Insights & limits**: recommendations, limits (1 week, 100 points, no camera clustering yet, airport rain ≠ street rain), next steps.
 
 Built: 8 slides (method and time merged). Images are placeholders: Slides needs a public image URL and nothing was made public.
+Update: images inserted (shared publicly only while inserting, now owner-only); 3 cleaning slides added after Pipeline (docs/figures/*, src/cleaning_report.py) → 11 slides.
