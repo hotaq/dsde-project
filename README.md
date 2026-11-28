@@ -26,8 +26,18 @@ data/raw/cctv_info.csv ─────┴─ src/ingest.py ─→ data/processed
 
 ## Run
 
+One command runs the whole pipeline (steps whose output already exists are skipped):
+
 ```bash
 uv venv && uv pip install -r requirements.txt
+./run_all.sh                 # ingest → scrape → features → detect → reports → BI export
+./run_all.sh --skip-detect   # reuse YOLO detections (e.g. from the Kaggle GPU run)
+./run_all.sh --force --serve # re-run everything, then open the dashboard
+```
+
+Or step by step:
+
+```bash
 python src/ingest.py
 python src/scrape_weather.py
 python src/scrape_roads.py
